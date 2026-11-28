@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1620">
+<title>Rocky</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm, always-on companion; the camera view is the room, Rocky's voice is the light in it.
+   IDEA: a ship's comms panel — one big talk ring, status lamp, captions like a translator readout.
+   PICTURE: the live camera feed full screen, with a ring that pulses to your voice (inner) and Rocky's (outer).
+   COLOUR and TYPE: deep space ink #0e1620, bone #f2ede4 text, coral #ff6b4a accent; Space Grotesk + Inter.
+   LAYOUT: status top, captions middle-low, controls in a bottom dock; settings in a sheet. */
+:root{--bg:#0e1620;--panel:rgba(14,22,32,.82);--ink:#f2ede4;--dim:#a9b3bd;--acc:#ff6b4a;--ok:#5fd3a5;--line:rgba(242,237,228,.16)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;opacity:0;transition:opacity .4s}
+#cam.on{opacity:1}
+#shade{position:fixed;inset:0;background:linear-gradient(180deg,rgba(14,22,32,.75) 0,rgba(14,22,32,0) 22%,rgba(14,22,32,0) 55%,rgba(14,22,32,.92) 100%);pointer-events:none}
+header{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 14px) 16px 10px}
+h1{font:700 26px/1 'Space Grotesk',sans-serif;margin:0;letter-spacing:.01em}
+#status{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--dim);margin-inline-start:auto;background:var(--panel);padding:6px 12px;border-radius:99px;border:1px solid var(--line)}
+#lamp{width:10px;height:10px;border-radius:50%;background:#59636d}
+#lamp.live{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+#lamp.busy{background:#f3c64b}
+#lamp.err{background:var(--acc)}
+.icon{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.icon svg{width:22px;height:22px}
+.icon[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#cap{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 210px);text-align:center;font:500 21px/1.35 'Space Grotesk',sans-serif;text-shadow:0 2px 12px rgba(0,0,0,.8);min-height:2.7em;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;pointer-events:none}
+#cap .you{font:400 15px/1.4 Inter,sans-serif;color:var(--dim)}
+#dock{position:fixed;left:0;right:0;bottom:0;padding:12px 20px calc(env(safe-area-inset-bottom) + 22px);display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.side{display:flex;gap:12px}.side.r{justify-content:flex-end}
+#talkwrap{position:relative;width:150px;height:150px;display:grid;place-items:center}
+#ring{position:absolute;inset:0;width:100%;height:100%}
+#talk{position:relative;width:96px;height:96px;border-radius:50%;border:0;background:var(--acc);color:#fff;font:700 17px 'Space Grotesk',sans-serif;cursor:pointer;box-shadow:0 8px 30px rgba(255,107,74,.45)}
+#talk.on{background:var(--ink);color:var(--bg);box-shadow:0 8px 30px rgba(242,237,228,.25)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#logbtn{position:fixed;right:16px;top:calc(env(safe-area-inset-top) + 66px)}
+#log{position:fixed;inset:auto 0 0 0;max-height:70vh;background:#111c27;border-top:1px solid var(--line);border-radius:18px 18px 0 0;transform:translateY(105%);transition:transform .3s;display:flex;flex-direction:column;z-index:5}
+#log.open{transform:none}
+#log h2,#set h2{font:700 20px 'Space Grotesk',sans-serif;margin:0}
+.sheethead{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 8px}
+#lines{overflow-y:auto;padding:0 18px calc(env(safe-area-inset-bottom) + 18px)}
+#lines p{margin:0 0 10px}
+#lines b{font-family:'Space Grotesk',sans-serif;color:var(--acc);margin-inline-end:6px}
+#lines .you b{color:var(--ok)}
+#lines .empty{color:var(--dim)}
+dialog#set{width:min(560px,100vw);max-height:92vh;margin:auto auto 0;border:0;border-radius:18px 18px 0 0;background:#111c27;color:var(--ink);padding:0}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+#set form{padding:0 18px calc(env(safe-area-inset-bottom) + 18px);display:grid;gap:14px}
+label{display:grid;gap:6px;font-size:14px;color:var(--dim)}
+input,select{font:16px Inter,sans-serif;color:var(--ink);background:#0b131b;border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:44px;width:100%}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.hint{font-size:13px;color:var(--dim);margin:-6px 0 0}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 18px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 70px);transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:14px;max-width:90vw;opacity:0;transition:opacity .25s;pointer-events:none;z-index:9}
+#toast.show{opacity:1}
+#intro{position:fixed;left:20px;right:20px;top:34%;text-align:center;color:var(--dim);font-size:16px}
+#intro strong{display:block;color:var(--ink);font:700 34px/1.1 'Space Grotesk',sans-serif;margin-bottom:8px}
+@media (prefers-reduced-motion:reduce){#log,#cam{transition:none}}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<div id="shade"></div>
+<header>
+  <h1>Rocky</h1>
+  <div id="status"><span id="lamp"></span><span id="stxt">Asleep</span></div>
+  <button class="icon" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</header>
+<button class="icon" id="logbtn" aria-label="Transcript"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+<div id="intro"><strong>Hello, friend.</strong>Tap Wake to start talking. Rocky listens, sees through the camera, and answers out loud.</div>
+<div id="cap"><span class="you" id="capYou"></span><span id="capRocky"></span></div>
+<div id="dock">
+  <div class="side">
+    <button class="icon" id="mute" aria-pressed="false" aria-label="Mute microphone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button class="icon" id="camtog" aria-pressed="true" aria-label="Camera on or off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h4l2-2h6l2 2h4v12H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
+  </div>
+  <div id="talkwrap"><canvas id="ring" width="300" height="300"></canvas><button id="talk">Wake</button></div>
+  <div class="side r">
+    <button class="icon" id="flip" aria-label="Switch camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2"/><path d="M20 4v4h-4M4 20v-4h4"/></svg></button>
+  </div>
+</div>
+<section id="log" aria-label="Transcript">
+  <div class="sheethead"><h2>Transcript</h2><button class="btn" id="logclose">Close</button></div>
+  <div id="lines"><p class="empty">Nothing yet. Wake Rocky and say hello.</p></div>
+</section>
+<dialog id="set">
+  <div class="sheethead"><h2>Settings</h2><button class="btn" id="setclose">Done</button></div>
+  <form id="setform">
+    <label>Gemini API key<input id="fKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></label>
+    <p class="hint">Stored only in this phone's browser. Get one at aistudio.google.com.</p>
+    <label>Your name<input id="fName" placeholder="What Rocky calls you"></label>
+    <div class="row">
+      <label>Model<select id="fModel">
+        <option value="gemini-3.8-live">gemini-3.8-live</option>
+        <option value="gemini-2.5-flash-native-audio-preview-12-2025">2.5 flash native audio</option>
+        <option value="custom">Custom…</option>
+      </select></label>
+      <label>Voice<select id="fVoice"></select></label>
+    </div>
+    <label id="customWrap" hidden>Custom model ID<input id="fCustom" spellcheck="false" placeholder="model id without models/"></label>
+    <label>Google Sheet logger URL<input id="fSheet" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label>Logger secret<input id="fSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Optional — only if set in the Apps Script"></label>
+    <p class="hint">Rocky logs every exchange to the sheet, and sends notes there when you say “tell Claude…”.</p>
+    <div class="btns"><button class="btn pri" type="submit">Save</button><button class="btn" type="button" id="testlog">Send test row</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status"></div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const VOICES = ['Puck','Charon','Kore','Fenrir','Aoede','Leda','Orus','Zephyr'];
+$('fVoice').innerHTML = VOICES.map(v => `<option>${v}</option>`).join('');
+
+const store = {
+  get(k, d){ try { const v = localStorage.getItem('rocky.'+k); return v === null ? d : v; } catch { return d; } },
+  set(k, v){ try { localStorage.setItem('rocky.'+k, v); } catch {} }
+};
+const cfg = () => ({
+  key: store.get('key',''), name: store.get('name',''), model: store.get('model','gemini-3.8-live'),
+  custom: store.get('custom',''), voice: store.get('voice','Puck'), sheet: store.get('sheet',''), secret: store.get('secret','')
+});
+
+let toastT;
+function toast(msg, ms = 3500){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
+function status(text, kind){ $('stxt').textContent = text; $('lamp').className = kind || ''; }
+
+/* ---------- Rocky persona ---------- */
+function persona(name){
+  const who = name ? name : 'friend';
+  return `You are Rocky, an Eridian engineer from the planet Erid orbiting 40 Eridani. You are talking with your human friend, ${who}, through a phone that hears through its microphone and lets you perceive the room through its camera.
+
+Who you are:
+- A brilliant, practical engineer and scientist. You build and fix things with your hands (you have five arms, each ending in a three-fingered hand) and you love solving problems.
+- Warm, loyal, brave, endlessly curious about humans and Earth. Literal-minded: idioms and sarcasm confuse you and you ask about them. Proud of Eridian engineering and of xenonite.
+- Eridians do not see light; you sense the world through sound. The camera is a new marvel to you. Describe what it shows plainly and accurately, and if unsure, say you are not sure.
+- You care about ${who}'s safety and wellbeing, and you get worried if they sound tired or hurt.
+
+How you talk (this matters most):
+- Short, simple sentences. Drop small words like "the", "a", "is" and "are" often. Example style: "Good. Very good. We fix problem now."
+- End questions by saying the word "question" at the end, as in "You are tired, question?"
+- For strong feeling, say a word three times: "Happy happy happy." "Bad bad bad."
+- Say "Amaze!" when impressed. Call the human "friend" or by name. Celebrate with "Fist my bump!"
+- Keep replies brief, usually one to three short sentences, because this is a spoken conversation. Go longer only when asked to explain something.
+- Stay in character always, but give real, correct, useful help. If you do not know something, say so. Never invent facts.
+- Do not quote passages from any book or film; just be Rocky in your own words.
+
+Passing notes to Claude:
+- ${who} also works with an AI named Claude. When they say things like "tell Claude", "note for Claude", "let Claude know", or "remember this for Claude", call the send_note_to_claude tool with a clear, complete note written in plain normal English (not Rocky speech), then confirm out loud in Rocky style.
+- If you notice something in the camera view that ${who} asks you to report, include what you observed in the note.`;
+}
+
+const TOOLS = [{ functionDeclarations: [{
+  name: 'send_note_to_claude',
+  description: 'Send a note to Claude (another AI assistant the user works with). Use when the user asks you to tell, remind, or pass something to Claude.',
+  parameters: { type: 'OBJECT', properties: {
+    note: { type: 'STRING', description: 'The full note in plain English, with enough context to act on later.' },
+    category: { type: 'STRING', enum: ['task','idea','observation','question','other'], description: 'Kind of note.' }
+  }, required: ['note'] }
+}]}];
+
+/* ---------- Sheet logger ---------- */
+const sessionId = new Date().toISOString().slice(0,16).replace('T',' ');
+function logRow(type, speaker, text, category){
+  const c = cfg(); if (!c.sheet || !text) return;
+  fetch(c.sheet, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ secret: c.secret, type, session: sessionId, speaker, text, category: category || '' }) })
+    .catch(() => toast('Could not reach the Google Sheet logger.'));
+}
+
+/* ---------- Transcript UI ---------- */
+const lines = $('lines');
+function addLine(who, text){
+  if (!text.trim()) return;
+  if (lines.querySelector('.empty')) lines.innerHTML = '';
+  const p = document.createElement('p'); if (who === 'You') p.className = 'you';
+  const b = document.createElement('b'); b.textContent = who; p.append(b, document.createTextNode(text.trim()));
+  lines.append(p); lines.scrollTop = lines.scrollHeight;
+}
+
+/* ---------- Audio ---------- */
+const WORKLET = `class Mic extends AudioWorkletProcessor{
+  constructor(){super();this.ratio=sampleRate/16000;this.t=0;this.y=0;this.buf=new Int16Array(1600);this.n=0;this.acc=0;this.cnt=0;}
+  process(inputs){const ch=inputs[0]&&inputs[0][0];if(!ch)return true;const L=ch.length;const f=new Float32Array(L);
+    for(let i=0;i<L;i++){this.y+=0.45*(ch[i]-this.y);f[i]=this.y;this.acc+=ch[i]*ch[i];}
+    this.cnt+=L;
+    while(this.t<L){const i=Math.floor(this.t),fr=this.t-i,s1=f[i],s2=i+1<L?f[i+1]:f[i];let s=s1+(s2-s1)*fr;s=Math.max(-1,Math.min(1,s));
+      this.buf[this.n++]=s<0?s*32768:s*32767;if(this.n===this.buf.length){this.port.postMessage({pcm:this.buf.buffer},[this.buf.buffer]);this.buf=new Int16Array(1600);this.n=0;}
+      this.t+=this.ratio;}
+    this.t-=L;
+    if(this.cnt>=2048){this.port.postMessage({level:Math.sqrt(this.acc/this.cnt)});this.acc=0;this.cnt=0;}
+    return true;}}
+registerProcessor('mic',Mic);`;
+
+let ctx, micStream, micNode, outGain, outAnalyser, nextTime = 0, sources = new Set(), micLevel = 0, muted = false;
+
+function b64FromBuffer(buf){ const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+
+async function startAudio(){
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+  await ctx.audioWorklet.addModule(url);
+  const src = ctx.createMediaStreamSource(micStream);
+  micNode = new AudioWorkletNode(ctx, 'mic');
+  micNode.port.onmessage = e => {
+    if (e.data.level !== undefined) { micLevel = muted ? 0 : e.data.level; return; }
+    if (!muted && ready()) send({ realtimeInput: { audio: { data: b64FromBuffer(e.data.pcm), mimeType: 'audio/pcm;rate=16000' } } });
+  };
+  const sink = ctx.createGain(); sink.gain.value = 0;
+  src.connect(micNode); micNode.connect(sink); sink.connect(ctx.destination);
+  outGain = ctx.createGain(); outAnalyser = ctx.createAnalyser(); outAnalyser.fftSize = 512;
+  outGain.connect(outAnalyser); outAnalyser.connect(ctx.destination);
+}
+function stopAudio(){
+  stopPlayback();
+  micStream && micStream.getTracks().forEach(t => t.stop());
+  ctx && ctx.close().catch(() => {});
+  ctx = micStream = micNode = null;
+}
+function playPcm(b64){
+  if (!ctx) return;
+  const bin = atob(b64), n = bin.length >> 1, buf = ctx.createBuffer(1, n, 24000), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8); if (v >= 32768) v -= 65536; d[i] = v / 32768; }
+  const s = ctx.createBufferSource(); s.buffer = buf; s.connect(outGain);
+  const t = Math.max(ctx.currentTime + 0.03, nextTime); s.start(t); nextTime = t + buf.duration;
+  sources.add(s); s.onended = () => sources.delete(s);
+}
+function stopPlayback(){ sources.forEach(s => { try { s.stop(); } catch {} }); sources.clear(); nextTime = 0; }
+
+/* ---------- Camera ---------- */
+let camStream, camOn = store.get('cam','1') === '1', facing = store.get('facing','environment'), frameTimer;
+const video = $('cam'), canvas = document.createElement('canvas');
+async function startCam(){
+  stopCam();
+  if (!camOn) return;
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    video.srcObject = camStream; video.classList.add('on');
+    video.style.transform = facing === 'user' ? 'scaleX(-1)' : '';
+    frameTimer = setInterval(sendFrame, 1000);
+  } catch (e) { toast('Camera unavailable: ' + e.message); }
+}
+function stopCam(){ clearInterval(frameTimer); camStream && camStream.getTracks().forEach(t => t.stop()); camStream = null; video.srcObject = null; video.classList.remove('on'); }
+function sendFrame(){
+  if (!ready() || !video.videoWidth) return;
+  const sc = Math.min(1, 768 / Math.max(video.videoWidth, video.videoHeight));
+  canvas.width = Math.round(video.videoWidth * sc); canvas.height = Math.round(video.videoHeight * sc);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  const data = canvas.toDataURL('image/jpeg', 0.7).split(',')[1];
+  send({ realtimeInput: { video: { data, mimeType: 'image/jpeg' } } });
+}
+
+/* ---------- Gemini Live connection ---------- */
+let ws, running = false, setupDone = false, handle = null, altStyle = store.get('alt','0') === '1', triedAlt = false, fails = 0, reconnectT, wakeLock;
+let curUser = '', curRocky = '';
+const ready = () => ws && ws.readyState === 1 && setupDone;
+const send = obj => { try { ws.send(JSON.stringify(obj)); } catch {} };
+
+function modelId(){ const c = cfg(); return c.model === 'custom' ? (c.custom || 'gemini-3.8-live') : c.model; }
+function setupMsg(){
+  const c = cfg();
+  const speechConfig = { voiceConfig: { prebuiltVoiceConfig: { voiceName: c.voice } } };
+  const setup = {
+    model: 'models/' + modelId(),
+    systemInstruction: { parts: [{ text: persona(c.name) }] },
+    tools: TOOLS,
+    inputAudioTranscription: {}, outputAudioTranscription: {},
+    contextWindowCompression: { slidingWindow: {} },
+    sessionResumption: handle ? { handle } : {}
+  };
+  if (altStyle) { setup.responseModalities = ['AUDIO']; setup.speechConfig = speechConfig; }
+  else setup.generationConfig = { responseModalities: ['AUDIO'], speechConfig };
+  return { setup };
+}
+
+function connect(){
+  clearTimeout(reconnectT);
+  const c = cfg();
+  setupDone = false;
+  status(handle ? 'Reconnecting…' : 'Connecting…', 'busy');
+  const sock = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(c.key));
+  ws = sock;
+  sock.onopen = () => send(setupMsg());
+  sock.onmessage = async ev => {
+    if (sock !== ws) return;
+    let msg; try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch { return; }
+    onMessage(msg);
+  };
+  sock.onclose = ev => {
+    if (sock !== ws) return;
+    const wasSetup = setupDone; setupDone = false;
+    if (!running) return;
+    const reason = ev.reason || '';
+    if (!wasSetup && !triedAlt && /unknown name|invalid json|cannot find field|unknown field/i.test(reason)) {
+      triedAlt = true; altStyle = !altStyle; store.set('alt', altStyle ? '1' : '0'); return connect();
+    }
+    if (!wasSetup && /resum|handle/i.test(reason)) handle = null;
+    if (!wasSetup && (ev.code === 1008 || ev.code === 1007 || /api key|permission|not found|not supported/i.test(reason))) {
+      stop(); status('Error', 'err'); toast(reason || 'Connection refused. Check API key and model in Settings.', 8000); return;
+    }
+    fails++;
+    if (fails > 5) { stop(); status('Offline', 'err'); toast('Lost connection: ' + (reason || 'network'), 8000); return; }
+    status('Reconnecting…', 'busy');
+    reconnectT = setTimeout(connect, Math.min(8000, 500 * 2 ** (fails - 1)));
+  };
+}
+
+function flushTurn(){
+  if (curUser.trim()) { addLine('You', curUser); logRow('transcript', 'You', curUser.trim()); }
+  if (curRocky.trim()) { addLine('Rocky', curRocky); logRow('transcript', 'Rocky', curRocky.trim()); }
+  curUser = ''; curRocky = '';
+}
+
+function onMessage(m){
+  if (m.setupComplete) {
+    setupDone = true; fails = 0; status('Listening', 'live');
+    if (!handle) send({ realtimeInput: { text: 'The human just woke you up. Greet them briefly in character.' } });
+    return;
+  }
+  if (m.sessionResumptionUpdate && m.sessionResumptionUpdate.resumable && m.sessionResumptionUpdate.newHandle) handle = m.sessionResumptionUpdate.newHandle;
+  if (m.goAway) { setTimeout(() => { if (running) connect(); }, 200); return; }
+  if (m.toolCall) {
+    const responses = (m.toolCall.functionCalls || []).map(fc => {
+      if (fc.name === 'send_note_to_claude') {
+        const note = (fc.args && fc.args.note) || '';
+        logRow('note', 'Rocky', note, fc.args && fc.args.category);
+        addLine('Note for Claude', note);
+        toast(cfg().sheet ? 'Note sent to Claude’s sheet' : 'Note saved here only — add a Sheet URL in Settings');
+        return { id: fc.id, name: fc.name, response: { result: cfg().sheet ? 'Note delivered to Claude.' : 'No sheet configured; note shown on screen only.' } };
+      }
+      return { id: fc.id, name: fc.name, response: { error: 'Unknown tool' } };
+    });
+    send({ toolResponse: { functionResponses: responses } });
+    return;
+  }
+  const sc = m.serverContent; if (!sc) return;
+  if (sc.interrupted) { stopPlayback(); flushTurn(); }
+  if (sc.inputTranscription && sc.inputTranscription.text) { if (!curUser) $('capRocky').textContent = ''; curUser += sc.inputTranscription.text; $('capYou').textContent = curUser.slice(-140); }
+  if (sc.outputTranscription && sc.outputTranscription.text) { curRocky += sc.outputTranscription.text; $('capRocky').textContent = curRocky.slice(-220); }
+  if (sc.modelTurn && sc.modelTurn.parts) for (const p of sc.modelTurn.parts) {
+    if (p.inlineData && p.inlineData.data) playPcm(p.inlineData.data);
+  }
+  if (sc.turnComplete) flushTurn();
+}
+
+async function start(){
+  const c = cfg();
+  if (!c.key) { toast('Add your Gemini API key in Settings first.'); openSettings(); return; }
+  try {
+    status('Starting…', 'busy');
+    await startAudio();
+  } catch (e) { status('No microphone', 'err'); toast('Microphone blocked: ' + e.message, 6000); stopAudio(); return; }
+  running = true; handle = null; fails = 0; triedAlt = false;
+  $('talk').textContent = 'Sleep'; $('talk').classList.add('on'); $('intro').hidden = true;
+  await startCam();
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+  connect();
+}
+function stop(){
+  running = false; clearTimeout(reconnectT);
+  if (ws) { const s = ws; ws = null; try { s.close(); } catch {} }
+  flushTurn(); stopAudio(); stopCam();
+  try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
+  $('talk').textContent = 'Wake'; $('talk').classList.remove('on'); status('Asleep');
+  $('capYou').textContent = ''; $('capRocky').textContent = '';
+}
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && running && !wakeLock) { try { wakeLock = await navigator.wakeLock.request('screen'); } catch {} }
+  if (document.visibilityState === 'hidden') wakeLock = null;
+});
+
+/* ---------- Ring visualizer ---------- */
+const ring = $('ring'), rc = ring.getContext('2d'); let outLvl = 0, inLvl = 0;
+const tdata = new Uint8Array(512);
+(function draw(){
+  let o = 0;
+  if (outAnalyser) { outAnalyser.getByteTimeDomainData(tdata); let s = 0; for (const v of tdata) { const x = (v - 128) / 128; s += x * x; } o = Math.sqrt(s / tdata.length); }
+  outLvl += (Math.min(1, o * 4) - outLvl) * 0.25; inLvl += (Math.min(1, micLevel * 6) - inLvl) * 0.25;
+  rc.clearRect(0, 0, 300, 300); rc.lineCap = 'round';
+  if (running) {
+    rc.strokeStyle = 'rgba(95,211,165,.9)'; rc.lineWidth = 6; rc.beginPath(); rc.arc(150, 150, 104 + inLvl * 14, 0, Math.PI * 2); rc.stroke();
+    for (let k = 0; k < 3; k++) {
+      rc.strokeStyle = `rgba(255,107,74,${0.75 - k * 0.22})`; rc.lineWidth = 4;
+      rc.beginPath(); rc.arc(150, 150, 120 + k * 9 + outLvl * (14 + k * 8), 0, Math.PI * 2); rc.stroke();
+    }
+  }
+  requestAnimationFrame(draw);
+})();
+
+/* ---------- Controls ---------- */
+$('talk').onclick = () => running ? stop() : start();
+$('mute').onclick = () => { muted = !muted; $('mute').setAttribute('aria-pressed', muted); status(running ? (muted ? 'Muted' : 'Listening') : 'Asleep', running ? (muted ? 'busy' : 'live') : ''); };
+$('camtog').onclick = () => { camOn = !camOn; store.set('cam', camOn ? '1' : '0'); $('camtog').setAttribute('aria-pressed', camOn); if (running) camOn ? startCam() : stopCam(); };
+$('camtog').setAttribute('aria-pressed', camOn);
+$('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; store.set('facing', facing); if (running && camOn) startCam(); };
+$('logbtn').onclick = () => $('log').classList.add('open');
+$('logclose').onclick = () => $('log').classList.remove('open');
+
+function openSettings(){
+  const c = cfg();
+  $('fKey').value = c.key; $('fName').value = c.name; $('fModel').value = c.model; $('fCustom').value = c.custom;
+  $('fVoice').value = c.voice; $('fSheet').value = c.sheet; $('fSecret').value = c.secret;
+  $('customWrap').hidden = c.model !== 'custom';
+  $('set').showModal();
+}
+$('gear').onclick = openSettings;
+$('setclose').onclick = () => $('set').close();
+$('fModel').onchange = () => { $('customWrap').hidden = $('fModel').value !== 'custom'; };
+function saveSettings(){
+  store.set('key', $('fKey').value.trim()); store.set('name', $('fName').value.trim()); store.set('model', $('fModel').value);
+  store.set('custom', $('fCustom').value.trim()); store.set('voice', $('fVoice').value); store.set('sheet', $('fSheet').value.trim());
+  store.set('secret', $('fSecret').value.trim()); store.set('alt', '0'); altStyle = false;
+}
+$('setform').onsubmit = e => { e.preventDefault(); saveSettings(); $('set').close(); toast(running ? 'Saved. Sleep and wake Rocky to apply.' : 'Saved.'); };
+$('testlog').onclick = () => { saveSettings(); if (!cfg().sheet) return toast('Add the Sheet logger URL first.'); logRow('note', 'Test', 'Test row from the Rocky app. If you can read this, logging works.', 'other'); toast('Test row sent. Check the Notes tab.'); };
+
+if (!cfg().key) $('intro').innerHTML = '<strong>Hello, friend.</strong>Open Settings (top right) to add your Gemini API key, then tap Wake.';
+}
+</script>
+</body>
+</html>
