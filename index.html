@@ -108,6 +108,11 @@ input,select{font:16px Inter,sans-serif;color:var(--ink);background:#0b131b;bord
       </select></label>
       <label>Voice<select id="fVoice"></select></label>
     </div>
+    <label>Rocky voice effect<select id="fVfx">
+      <option value="full">Full: translator tone + chord chime</option>
+      <option value="light">Light</option>
+      <option value="off">Off (plain voice)</option>
+    </select></label>
     <label id="customWrap" hidden>Custom model ID<input id="fCustom" spellcheck="false" placeholder="model id without models/"></label>
     <label>Google Sheet logger URL<input id="fSheet" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label>
     <label>Logger secret<input id="fSecret" type="password" autocomplete="off" spellcheck="false" placeholder="Optional — only if set in the Apps Script"></label>
@@ -128,7 +133,7 @@ const store = {
 };
 const cfg = () => ({
   key: store.get('key',''), name: store.get('name',''), model: store.get('model','gemini-3.8-live'),
-  custom: store.get('custom',''), voice: store.get('voice','Puck'), sheet: store.get('sheet',''), secret: store.get('secret','')
+  custom: store.get('custom',''), voice: store.get('voice','Puck'), vfx: store.get('vfx','full'), sheet: store.get('sheet',''), secret: store.get('secret','')
 });
 
 let toastT;
@@ -151,6 +156,7 @@ How you talk (this matters most):
 - End questions by saying the word "question" at the end, as in "You are tired, question?"
 - For strong feeling, say a word three times: "Happy happy happy." "Bad bad bad."
 - Say "Amaze!" when impressed. Call the human "friend" or by name. Celebrate with "Fist my bump!"
+- Voice delivery: speak brightly and a little fast, with an upbeat, slightly higher, clipped cadence. Short bursts with crisp pauses between phrases, like a translator computer reading out each phrase. Rise in pitch with excitement; drop low and slow when worried.
 - Keep replies brief, usually one to three short sentences, because this is a spoken conversation. Go longer only when asked to explain something.
 - Stay in character always, but give real, correct, useful help. If you do not know something, say so. Never invent facts.
 - Do not quote passages from any book or film; just be Rocky in your own words.
@@ -222,6 +228,47 @@ async function startAudio(){
   src.connect(micNode); micNode.connect(sink); sink.connect(ctx.destination);
   outGain = ctx.createGain(); outAnalyser = ctx.createAnalyser(); outAnalyser.fftSize = 512;
   outGain.connect(outAnalyser); outAnalyser.connect(ctx.destination);
+  buildVoiceFx();
+}
+
+/* Rocky voice effect: translator-computer timbre (ring mod + EQ), slight pitch-up, chord chime per reply */
+const VFX = {
+  off:   { rate: 1.00, mix: 0.00, ring: 0,  shelf: 0, chime: false },
+  light: { rate: 1.05, mix: 0.22, ring: 38, shelf: 4, chime: true },
+  full:  { rate: 1.10, mix: 0.42, ring: 46, shelf: 7, chime: true }
+};
+let voiceIn, fx = {}, needChime = true;
+function vfx(){ return VFX[cfg().vfx] || VFX.light; }
+function buildVoiceFx(){
+  voiceIn = ctx.createGain();
+  const dry = ctx.createGain(), wet = ctx.createGain(), ringAmp = ctx.createGain();
+  const osc = ctx.createOscillator(), hp = ctx.createBiquadFilter(), shelf = ctx.createBiquadFilter(), peak = ctx.createBiquadFilter();
+  ringAmp.gain.value = 0; osc.type = 'sine'; osc.connect(ringAmp.gain); osc.start();
+  hp.type = 'highpass'; hp.frequency.value = 160;
+  shelf.type = 'highshelf'; shelf.frequency.value = 2800;
+  peak.type = 'peaking'; peak.frequency.value = 1400; peak.Q.value = 1.2;
+  voiceIn.connect(dry); voiceIn.connect(ringAmp); ringAmp.connect(wet);
+  dry.connect(hp); wet.connect(hp); hp.connect(peak); peak.connect(shelf); shelf.connect(outGain);
+  fx = { dry, wet, osc, shelf, peak };
+  applyVoiceFx();
+}
+function applyVoiceFx(){
+  if (!ctx || !fx.dry) return;
+  const v = vfx();
+  fx.dry.gain.value = 1 - v.mix * 0.6; fx.wet.gain.value = v.mix * 1.6;
+  fx.osc.frequency.value = v.ring || 40;
+  fx.shelf.gain.value = v.shelf; fx.peak.gain.value = v.shelf * 0.6;
+}
+const CHORDS = [[392, 494, 587], [440, 554, 659], [349, 440, 523], [523, 659, 784]];
+function chime(t){
+  const notes = CHORDS[Math.floor(Math.random() * CHORDS.length)];
+  notes.forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(), st = t + i * 0.045;
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, st); g.gain.linearRampToValueAtTime(0.09, st + 0.02); g.gain.exponentialRampToValueAtTime(0.0008, st + 0.32);
+    o.connect(g); g.connect(outGain); o.start(st); o.stop(st + 0.35);
+  });
+  return t + 0.3;
 }
 function stopAudio(){
   stopPlayback();
@@ -233,11 +280,14 @@ function playPcm(b64){
   if (!ctx) return;
   const bin = atob(b64), n = bin.length >> 1, buf = ctx.createBuffer(1, n, 24000), d = buf.getChannelData(0);
   for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8); if (v >= 32768) v -= 65536; d[i] = v / 32768; }
-  const s = ctx.createBufferSource(); s.buffer = buf; s.connect(outGain);
-  const t = Math.max(ctx.currentTime + 0.03, nextTime); s.start(t); nextTime = t + buf.duration;
+  const v = vfx();
+  const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = v.rate; s.connect(voiceIn || outGain);
+  let t = Math.max(ctx.currentTime + 0.03, nextTime);
+  if (needChime) { needChime = false; if (v.chime) t = chime(t); }
+  s.start(t); nextTime = t + buf.duration / v.rate;
   sources.add(s); s.onended = () => sources.delete(s);
 }
-function stopPlayback(){ sources.forEach(s => { try { s.stop(); } catch {} }); sources.clear(); nextTime = 0; }
+function stopPlayback(){ sources.forEach(s => { try { s.stop(); } catch {} }); sources.clear(); nextTime = 0; needChime = true; }
 
 /* ---------- Camera ---------- */
 let camStream, camOn = store.get('cam','1') === '1', facing = store.get('facing','environment'), frameTimer;
@@ -352,7 +402,7 @@ function onMessage(m){
   if (sc.modelTurn && sc.modelTurn.parts) for (const p of sc.modelTurn.parts) {
     if (p.inlineData && p.inlineData.data) playPcm(p.inlineData.data);
   }
-  if (sc.turnComplete) flushTurn();
+  if (sc.turnComplete) { flushTurn(); needChime = true; }
 }
 
 async function start(){
@@ -412,7 +462,7 @@ $('logclose').onclick = () => $('log').classList.remove('open');
 function openSettings(){
   const c = cfg();
   $('fKey').value = c.key; $('fName').value = c.name; $('fModel').value = c.model; $('fCustom').value = c.custom;
-  $('fVoice').value = c.voice; $('fSheet').value = c.sheet; $('fSecret').value = c.secret;
+  $('fVoice').value = c.voice; $('fVfx').value = c.vfx; $('fSheet').value = c.sheet; $('fSecret').value = c.secret;
   $('customWrap').hidden = c.model !== 'custom';
   $('set').showModal();
 }
@@ -421,7 +471,7 @@ $('setclose').onclick = () => $('set').close();
 $('fModel').onchange = () => { $('customWrap').hidden = $('fModel').value !== 'custom'; };
 function saveSettings(){
   store.set('key', $('fKey').value.trim()); store.set('name', $('fName').value.trim()); store.set('model', $('fModel').value);
-  store.set('custom', $('fCustom').value.trim()); store.set('voice', $('fVoice').value); store.set('sheet', $('fSheet').value.trim());
+  store.set('custom', $('fCustom').value.trim()); store.set('voice', $('fVoice').value); store.set('vfx', $('fVfx').value); applyVoiceFx(); store.set('sheet', $('fSheet').value.trim());
   store.set('secret', $('fSecret').value.trim()); store.set('alt', '0'); altStyle = false;
 }
 $('setform').onsubmit = e => { e.preventDefault(); saveSettings(); $('set').close(); toast(running ? 'Saved. Sleep and wake Rocky to apply.' : 'Saved.'); };
